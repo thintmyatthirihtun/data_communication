@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Humanitarian Response Dashboard | DATA 201</title>
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <style>
+        :root {
+            --bg-color: #f0f2f5;
+            --card-bg: #ffffff;
+            --primary-text: #2c3e50;
+            --accent-blue: #3498db;
+            --accent-green: #2ecc71;
+            --accent-red: #e74c3c;
+            --border-color: #dfe6e9;
+        }
+
+        body { font-family: 'Inter', 'Segoe UI', sans-serif; background: var(--bg-color); margin: 0; padding: 20px; color: var(--primary-text); }
+        
+        .dashboard-container { max-width: 1400px; margin: 0 auto; display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; }
+
+        /* Headers & Filters */
+        .header { grid-column: span 4; display: flex; justify-content: space-between; align-items: center; background: var(--card-bg); padding: 20px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); }
+        .filters { display: flex; gap: 15px; }
+        .filter-group { display: flex; flex-direction: column; gap: 5px; font-size: 11px; font-weight: bold; color: #7f8c8d; }
+        select { padding: 8px; border-radius: 6px; border: 1px solid var(--border-color); width: 160px; background: white; cursor: pointer; }
+
+        /* KPI Cards */
+        .kpi-section { grid-column: span 4; display: grid; grid-template-columns: repeat(5, 1fr); gap: 20px; }
+        .kpi-card { background: var(--card-bg); padding: 20px; border-radius: 12px; text-align: center; box-shadow: 0 4px 6px rgba(0,0,0,0.05); border-bottom: 4px solid var(--accent-blue); }
+        .kpi-card h3 { margin: 0; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 1px; color: #7f8c8d; }
+        .kpi-card p { margin: 10px 0 0; font-size: 1.6rem; font-weight: 800; color: var(--primary-text); }
+
+        /* Visualizations */
+        .chart-card { background: var(--card-bg); padding: 20px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); display: flex; flex-direction: column; }
+        .span-2 { grid-column: span 2; }
+        .chart-title { font-weight: 700; font-size: 1.1rem; margin-bottom: 15px; color: #2d3436; border-left: 4px solid var(--accent-blue); padding-left: 10px; }
+        
+        /* Charts & Legends */
+        .axis-label { font-size: 11px; fill: #636e72; font-weight: 600; }
+        .legend-flex { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-bottom: 15px; font-size: 12px; }
+        .legend-item { display: flex; align-items: center; gap: 6px; }
+        .legend-box { width: 12px; height: 12px; border-radius: 2px; }
+
+        /* Pie Chart Specific Layout */
+        .pie-layout { display: flex; align-items: center; justify-content: space-around; flex-grow: 1; }
+        .pie-legend { display: flex; flex-direction: column; gap: 8px; font-size: 12px; min-width: 120px; }
+
+        /* Table */
+        .table-section { grid-column: span 4; background: var(--card-bg); padding: 20px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); }
+        table { width: 100%; border-collapse: collapse; margin-top: 15px; }
+        th { text-align: left; padding: 12px; background: #f8f9fa; border-bottom: 2px solid var(--border-color); cursor: pointer; font-size: 13px; }
+        td { padding: 12px; border-bottom: 1px solid var(--border-color); font-size: 13px; }
+        tr:hover { background: #fdfdfd; }
+
+        /* Tooltip */
+        .tooltip { position: absolute; padding: 10px; background: rgba(44, 62, 80, 0.95); color: white; border-radius: 6px; pointer-events: none; font-size: 12px; visibility: hidden; z-index: 100; box-shadow: 0 4px 10px rgba(0,0,0,0.2); }
+        .bar-target { fill: var(--accent-blue); }
+        .bar-reached { fill: var(--accent-green); }
+        .line-path { fill: none; stroke: var(--accent-blue); stroke-width: 3; }
+        .area-path { fill: var(--accent-blue); opacity: 0.1; }
+    </style>
+</head>
+<body>
+
+    <div class="dashboard-container">
+        <div class="header">
+            <h2 style="margin:0;">Humanitarian Response Insights</h2>
+            <div class="filters">
+                <div class="filter-group">REGION <select id="f-region"><option value="all">All Regions</option></select></div>
+                <div class="filter-group">COUNTRY <select id="f-country"><option value="all">All Countries</option></select></div>
+                <div class="filter-group">SECTOR <select id="f-sector"><option value="all">All Sectors</option></select></div>
+                <div class="filter-group">ORGANIZATION <select id="f-org"><option value="all">All Organizations</option></select></div>
+            </div>
+        </div>
+
+        <div class="kpi-section">
+            <div class="kpi-card"><h3>People Targeted</h3><p id="kpi-target">0</p></div>
+            <div class="kpi-card"><h3>People Reached</h3><p id="kpi-reached">0</p></div>
+            <div class="kpi-card"><h3>Total Required</h3><p id="kpi-req">$0</p></div>
+            <div class="kpi-card"><h3>Total Received</h3><p id="kpi-rec">$0</p></div>
+            <div class="kpi-card" style="border-bottom-color: var(--accent-red);"><h3>Funding Gap</h3><p id="kpi-gap">0%</p></div>
+        </div>
+
+        <div class="chart-card span-2">
+            <div class="chart-title">Coverage Gap Analysis (Targeted vs Reached)</div>
+            <div class="legend-flex">
+                <div class="legend-item"><div class="legend-box" style="background: var(--accent-blue);"></div> People Targeted</div>
+                <div class="legend-item"><div class="legend-box" style="background: var(--accent-green);"></div> People Reached</div>
+            </div>
+            <div id="chart-grouped"></div>
+        </div>
+
+        <div class="chart-card span-2">
+            <div class="chart-title">Funding Inflow over Time (USD)</div>
+            <div id="chart-time"></div>
+        </div>
+
+        <div class="chart-card span-2">
+            <div class="chart-title">Top 10 Locations by Funding Gap (%)</div>
+            <div id="chart-rank"></div>
+        </div>
+
+        <div class="chart-card span-2">
+            <div class="chart-title">Project Distribution by Sector</div>
+            <div class="pie-layout">
+                <div id="chart-pie"></div>
+                <div id="pie-legend" class="pie-legend"></div>
+            </div>
+        </div>
+
+        <div class="table-section">
+            <div class="chart-title">Detailed Operations View</div>
+            <table id="main-table">
+                <thead>
+                    <tr>
+                        <th onclick="sortTable('date')">Date ↕</th>
+                        <th onclick="sortTable('country')">Country ↕</th>
+                        <th onclick="sortTable('township')">Township ↕</th>
+                        <th onclick="sortTable('sector')">Sector ↕</th>
+                        <th onclick="sortTable('people_in_need')">Target ↕</th>
+                        <th onclick="sortTable('people_reached')">Reached ↕</th>
+                        <th onclick="sortTable('funding_gap_pct')">Gap % ↕</th>
+                    </tr>
+                </thead>
+                <tbody id="table-body"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <div id="tooltip" class="tooltip"></div>
+
+    <script>
+        let allData = [];
+        const margin = {top: 20, right: 30, bottom: 60, left: 70},
+              w = 580 - margin.left - margin.right,
+              h = 300 - margin.top - margin.bottom;
+
+        const colors = d3.scaleOrdinal(d3.schemeTableau10);
+        const tooltip = d3.select("#tooltip");
+
+        d3.csv("humanitarian_response_dataset.csv").then(data => {
+            data.forEach(d => {
+                d.people_in_need = +d.people_in_need;
+                d.people_reached = +d.people_reached;
+                d.funding_required_usd = +d.funding_required_usd;
+                d.funding_received_usd = +d.funding_received_usd;
+                d.funding_gap_pct = ((d.funding_required_usd - d.funding_received_usd) / d.funding_required_usd) * 100;
+                d.date = new Date(d.date);
+            });
+            allData = data;
+            initFilters();
+            render();
+        });
+
+        function initFilters() {
+            const setup = (id, key) => {
+                const vals = Array.from(new Set(allData.map(d => d[key]))).sort();
+                const sel = d3.select(id);
+                vals.forEach(v => sel.append("option").text(v).attr("value", v));
+                sel.on("change", render);
+            };
+            setup("#f-region", "state_region");
+            setup("#f-country", "country");
+            setup("#f-sector", "sector");
+            setup("#f-org", "partner");
+        }
+
+        function render() {
+            const fRegion = d3.select("#f-region").property("value");
+            const fCountry = d3.select("#f-country").property("value");
+            const fSector = d3.select("#f-sector").property("value");
+            const fOrg = d3.select("#f-org").property("value");
+
+            const filtered = allData.filter(d => 
+                (fRegion === 'all' || d.state_region === fRegion) &&
+                (fCountry === 'all' || d.country === fCountry) &&
+                (fSector === 'all' || d.sector === fSector) &&
+                (fOrg === 'all' || d.partner === fOrg)
+            );
+
+            updateKPIs(filtered);
+            drawGroupedBar(filtered);
+            drawTimeSeries(filtered);
+            drawRanking(filtered);
+            drawPie(filtered);
+            updateTable(filtered);
+        }
+
+        function updateKPIs(data) {
+            const target = d3.sum(data, d => d.people_in_need);
+            const reached = d3.sum(data, d => d.people_reached);
+            const req = d3.sum(data, d => d.funding_required_usd);
+            const rec = d3.sum(data, d => d.funding_received_usd);
+            const gap = req > 0 ? ((req - rec) / req * 100).toFixed(1) : 0;
+
+            d3.select("#kpi-target").text(target.toLocaleString());
+            d3.select("#kpi-reached").text(reached.toLocaleString());
+            d3.select("#kpi-req").text("$" + d3.format(".2s")(req));
+            d3.select("#kpi-rec").text("$" + d3.format(".2s")(rec));
+            d3.select("#kpi-gap").text(gap + "%");
+        }
+
+        function drawGroupedBar(data) {
+            d3.select("#chart-grouped").selectAll("*").remove();
+            const svg = d3.select("#chart-grouped").append("svg")
+                .attr("width", w + margin.left + margin.right)
+                .attr("height", h + margin.top + margin.bottom)
+                .append("g").attr("transform", `translate(${margin.left},${margin.top})`);
+
+            const agg = Array.from(d3.rollup(data, 
+                v => ({ target: d3.sum(v, d => d.people_in_need), reached: d3.sum(v, d => d.people_reached) }),
+                d => d.sector
+            ), ([key, value]) => ({ sector: key, ...value }));
+
+            const x0 = d3.scaleBand().domain(agg.map(d => d.sector)).range([0, w]).paddingInner(0.2);
+            const x1 = d3.scaleBand().domain(['target', 'reached']).range([0, x0.bandwidth()]).padding(0.05);
+            const y = d3.scaleLinear().domain([0, d3.max(agg, d => d.target)]).nice().range([h, 0]);
+
+            svg.append("g").attr("transform", `translate(0,${h})`).call(d3.axisBottom(x0))
+               .selectAll("text").style("text-anchor", "end").attr("dx", "-.8em").attr("dy", ".15em").attr("transform", "rotate(-25)");
+            
+            svg.append("g").call(d3.axisLeft(y).tickFormat(d3.format(".2s")));
+            svg.append("text").attr("class", "axis-label").attr("transform", "rotate(-90)").attr("y", -50).attr("x", -h/2).attr("text-anchor", "middle").text("People Count");
+
+            const groups = svg.selectAll(".g").data(agg).enter().append("g").attr("transform", d => `translate(${x0(d.sector)},0)`);
+
+            ['target', 'reached'].forEach(key => {
+                groups.append("rect")
+                    .attr("x", x1(key)).attr("y", y(0)).attr("width", x1.bandwidth()).attr("height", 0)
+                    .attr("class", key === 'target' ? 'bar-target' : 'bar-reached')
+                    .on("mouseover", (e, d) => {
+                        tooltip.style("visibility", "visible").html(`<strong>${d.sector}</strong><br>${key}: ${d[key].toLocaleString()}`);
+                    })
+                    .on("mousemove", (e) => tooltip.style("top", (e.pageY-10)+"px").style("left", (e.pageX+10)+"px"))
+                    .on("mouseout", () => tooltip.style("visibility", "hidden"))
+                    .transition().duration(800).attr("y", d => y(d[key])).attr("height", d => h - y(d[key]));
+            });
+        }
+
+        function drawTimeSeries(data) {
+            d3.select("#chart-time").selectAll("*").remove();
+            const svg = d3.select("#chart-time").append("svg")
+                .attr("width", w + margin.left + margin.right)
+                .attr("height", h + margin.top + margin.bottom)
+                .append("g").attr("transform", `translate(${margin.left},${margin.top})`);
+
+            const trend = Array.from(d3.rollup(data, 
+                v => d3.sum(v, d => d.funding_received_usd),
+                d => d3.timeMonth(d.date)
+            ), ([key, value]) => ({ date: key, val: value })).sort((a,b) => a.date - b.date);
+
+            const x = d3.scaleTime().domain(d3.extent(trend, d => d.date)).range([0, w]);
+            const y = d3.scaleLinear().domain([0, d3.max(trend, d => d.val)]).nice().range([h, 0]);
+
+            svg.append("g").attr("transform", `translate(0,${h})`).call(d3.axisBottom(x));
+            svg.append("g").call(d3.axisLeft(y).tickFormat(d3.format("$.2s")));
+            svg.append("text").attr("class", "axis-label").attr("transform", "rotate(-90)").attr("y", -50).attr("x", -h/2).attr("text-anchor", "middle").text("Funding (USD)");
+
+            const area = d3.area().x(d => x(d.date)).y0(h).y1(d => y(d.val));
+            svg.append("path").datum(trend).attr("class", "area-path").attr("d", area);
+
+            const line = d3.line().x(d => x(d.date)).y(d => y(d.val));
+            svg.append("path").datum(trend).attr("class", "line-path").attr("d", line);
+        }
+
+        function drawRanking(data) {
+            d3.select("#chart-rank").selectAll("*").remove();
+            const svg = d3.select("#chart-rank").append("svg")
+                .attr("width", w + margin.left + margin.right)
+                .attr("height", h + margin.top + margin.bottom)
+                .append("g").attr("transform", `translate(110,${margin.top})`);
+
+            const rank = Array.from(d3.rollup(data, 
+                v => ((d3.sum(v, d => d.funding_required_usd) - d3.sum(v, d => d.funding_received_usd)) / d3.sum(v, d => d.funding_required_usd)) * 100,
+                d => d.township
+            ), ([key, value]) => ({ township: key, gap: value }))
+            .sort((a,b) => b.gap - a.gap).slice(0, 10);
+
+            const x = d3.scaleLinear().domain([0, 100]).range([0, w - 110]);
+            const y = d3.scaleBand().domain(rank.map(d => d.township)).range([0, h]).padding(0.2);
+
+            svg.append("g").call(d3.axisLeft(y));
+            svg.append("g").attr("transform", `translate(0,${h})`).call(d3.axisBottom(x).ticks(5));
+            svg.append("text").attr("class", "axis-label").attr("x", (w-110)/2).attr("y", h + 40).attr("text-anchor", "middle").text("Funding Gap %");
+
+            svg.selectAll("rect").data(rank).enter().append("rect")
+                .attr("x", 0).attr("y", d => y(d.township)).attr("height", y.bandwidth())
+                .attr("fill", "#e74c3c").attr("width", 0)
+                .transition().duration(800).attr("width", d => x(d.gap));
+        }
+
+        function drawPie(data) {
+            d3.select("#chart-pie").selectAll("*").remove();
+            d3.select("#pie-legend").selectAll("*").remove();
+
+            const pW = 220, pH = 220;
+            const radius = Math.min(pW, pH) / 2;
+            const svg = d3.select("#chart-pie").append("svg")
+                .attr("width", pW).attr("height", pH)
+                .append("g").attr("transform", `translate(${pW/2},${pH/2})`);
+
+            const counts = Array.from(d3.rollup(data, v => v.length, d => d.sector));
+            const pie = d3.pie().value(d => d[1]);
+            const arc = d3.arc().innerRadius(radius * 0.5).outerRadius(radius);
+
+            svg.selectAll("path").data(pie(counts)).enter().append("path")
+                .attr("d", arc)
+                .attr("fill", d => colors(d.data[0]))
+                .attr("stroke", "white").style("stroke-width", "2px")
+                .on("mouseover", (e, d) => tooltip.style("visibility", "visible").html(`<strong>${d.data[0]}</strong>: ${d.data[1]} Projects`))
+                .on("mousemove", (e) => tooltip.style("top", (e.pageY-10)+"px").style("left", (e.pageX+10)+"px"))
+                .on("mouseout", () => tooltip.style("visibility", "hidden"));
+
+            // Create custom legend next to pie
+            const legendDiv = d3.select("#pie-legend");
+            counts.forEach(c => {
+                const item = legendDiv.append("div").attr("class", "legend-item");
+                item.append("div").attr("class", "legend-box").style("background", colors(c[0]));
+                item.append("span").text(`${c[0]} (${c[1]})`);
+            });
+        }
+
+        function updateTable(data) {
+            const body = d3.select("#table-body");
+            body.selectAll("tr").remove();
+            data.slice(0, 15).forEach(d => {
+                const row = body.append("tr");
+                row.append("td").text(d3.timeFormat("%Y-%m-%d")(d.date));
+                row.append("td").text(d.country);
+                row.append("td").text(d.township);
+                row.append("td").text(d.sector);
+                row.append("td").text(d.people_in_need.toLocaleString());
+                row.append("td").text(d.people_reached.toLocaleString());
+                row.append("td").text(d.funding_gap_pct.toFixed(1) + "%");
+            });
+        }
+    </script>
+</body>
+</html>
